@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>よみたい本棚</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 静かで手ざわりのある、自分だけの書斎
+   IDEA: 図書館の返却ポスト＋布装の本棚
+   PICTURE: 画像を落とす大きな投函口と、表紙が並ぶ棚
+   COLOUR and TYPE: 生成り紙・墨・臙脂の布装／しっぽり明朝＋Zen角ゴシック
+   LAYOUT: 上に投函口、下に棚。スマホでは縦一列 */
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f1e7,#16120f);--paper:light-dark(#fffdf8,#211b17);--ink:light-dark(#1e1b18,#efe7da);
+--mute:light-dark(#6f665b,#a99f91);--line:light-dark(#e3d9c7,#3a3129);--cloth:light-dark(#8c2f39,#d0646f);
+--cloth-ink:light-dark(#fff,#1a0d0f);--shelf:light-dark(#c9b79a,#4a3b2d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.serif{font-family:"Shippori Mincho",serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--paper);padding:0 16px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.drop:focus-visible{outline:3px solid var(--cloth);outline-offset:2px}
+.primary{background:var(--cloth);color:var(--cloth-ink);border-color:var(--cloth);font-weight:700}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+input,select,textarea{font-size:16px;border:1px solid var(--line);background:var(--paper);border-radius:10px;padding:10px 12px;width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header .wrap{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+header h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;font-weight:800}
+header p{margin:6px 0 0;color:var(--mute)}
+</style>
+<header class="band" style="padding-bottom:0"><div class="wrap">
+  <div><h1>よみたい本棚</h1><p>SNSのスクショや本の写真を貼るだけで、読みたい本が棚に並びます。</p></div>
+  <button id="openSettings" aria-label="設定を開く">⚙ 設定</button>
+</div></header>
+
+<style>
+.drop{position:relative;border:2px dashed var(--cloth);border-radius:18px;background:var(--paper);min-height:220px;display:grid;place-items:center;text-align:center;padding:28px 20px;transition:background .2s}
+.drop.over{background:color-mix(in srgb,var(--cloth) 10%,var(--paper))}
+.slot{width:min(260px,60%);height:14px;border-radius:7px;background:var(--ink);opacity:.85;margin:0 auto 18px;box-shadow:inset 0 -4px 0 rgba(255,255,255,.12)}
+.drop strong{font-family:"Shippori Mincho",serif;font-size:clamp(20px,3vw,26px);display:block;line-height:1.3}
+.drop small{color:var(--mute);display:block;margin-top:6px}
+.drop-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.textin{margin-top:12px;display:none}.textin.on{display:block}
+.textin textarea{min-height:90px}
+.warn{margin-top:12px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--cloth) 12%,transparent);display:none}
+.warn.on{display:block}
+</style>
+<section class="band"><div class="wrap">
+  <div class="drop" id="drop" tabindex="0" aria-label="画像を貼り付けるかドロップ">
+    <div>
+      <div class="slot" aria-hidden="true"></div>
+      <strong>スクショや本の写真をここへ</strong>
+      <small>貼り付け（⌘V / Ctrl+V）・ドラッグ＆ドロップ・撮影。表紙、背表紙、裏のバーコード、本棚の写真でもOK</small>
+      <div class="drop-actions">
+        <label class="primary" style="display:inline-grid;place-items:center;min-height:44px;padding:0 18px;border-radius:10px;cursor:pointer">本を撮る<input id="cam" type="file" accept="image/*" capture="environment" hidden></label>
+        <label style="display:inline-grid;place-items:center;min-height:44px;padding:0 18px;border-radius:10px;cursor:pointer;border:1px solid var(--line);background:var(--paper)">画像を選ぶ<input id="file" type="file" accept="image/*" multiple hidden></label>
+        <button id="toggleText">文章で入力</button>
+      </div>
+    </div>
+  </div>
+  <div class="textin" id="textin">
+    <textarea id="textq" placeholder="投稿の文章や「書名 著者」をそのまま貼り付け"></textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px"><button class="primary" id="textGo">この文章から探す</button></div>
+  </div>
+  <div class="warn" id="keyWarn">最初に <b>⚙ 設定</b> で Anthropic API キーを入れてください（キーはこのブラウザの中だけに保存されます）。</div>
+</div></section>
+
+<style>
+#results:empty{display:none}
+.job{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px}
+.job-top{display:flex;gap:14px;align-items:center}
+.job-top img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none}
+.job-top .st{color:var(--mute)}
+.job-top .x{margin-left:auto}
+.hit{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.hit h3{margin:0 0 10px;font-size:16px;font-weight:700}
+.hit h3 span{color:var(--mute);font-weight:400}
+.cands{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px}
+.cand{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px;align-items:start;border:1px solid var(--line);border-radius:12px;padding:10px}
+.cand .t{font-weight:700;line-height:1.35}
+.cand .m{font-size:13px;color:var(--mute);line-height:1.4}
+.cand button{margin-top:8px;min-height:36px;width:100%}
+.raw{margin-top:10px;min-height:36px;font-size:14px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--cloth);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap" id="results"></div></section>
+
+<style>
+.shelf-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.shelf-head h2{margin:0;font-size:clamp(24px,3vw,32px);line-height:1.1}
+.count{color:var(--mute)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{min-height:38px;border-radius:999px;padding:0 14px}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.find{margin-left:auto;width:min(260px,100%)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:28px 18px}
+@media(max-width:600px){.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 10px}.find{margin-left:0;width:100%}}
+.book{background:none;border:0;padding:0;text-align:left;min-height:0;border-radius:0;display:block;width:100%}
+.cv{position:relative;aspect-ratio:2/3;border-radius:3px 6px 6px 3px;overflow:hidden;background:hsl(var(--h,350) 35% 38%);color:#fff;display:flex;align-items:center;justify-content:center;padding:10px;text-align:center;box-shadow:0 10px 0 -4px var(--shelf),0 12px 16px -8px rgba(0,0,0,.35)}
+.cv::before{content:"";position:absolute;inset:0 auto 0 0;width:7px;background:rgba(0,0,0,.18)}
+.cv span{font-family:"Shippori Mincho",serif;font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.cv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cand .cv{box-shadow:none;padding:4px}.cand .cv span{font-size:10px}
+.book .t{margin-top:14px;font-size:14px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.book .a{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{position:absolute;top:6px;right:6px;z-index:1;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff}
+.empty{border:1px dashed var(--line);border-radius:16px;padding:36px 20px;text-align:center;color:var(--mute)}
+</style>
+<section class="band" style="padding-top:8px"><div class="wrap">
+  <div class="shelf-head">
+    <h2>本棚</h2><span class="count" id="count"></span>
+    <div class="tabs" id="tabs">
+      <button data-f="all" aria-pressed="true">すべて</button>
+      <button data-f="want" aria-pressed="false">読みたい</button>
+      <button data-f="reading" aria-pressed="false">読んでる</button>
+      <button data-f="done" aria-pressed="false">読んだ</button>
+    </div>
+    <input class="find" id="find" type="search" placeholder="書名・著者で絞り込み">
+  </div>
+  <div class="grid" id="grid"></div>
+</div></section>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(10,8,6,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:10}
+.ov.on{display:flex}
+.panel{background:var(--paper);border-radius:18px;max-width:680px;width:100%;max-height:92vh;overflow:auto;padding:22px;position:relative}
+.panel h2{margin:0 0 4px;font-size:24px;line-height:1.25;padding-right:48px}
+.close{position:absolute;top:14px;right:14px;width:44px;padding:0}
+.det{display:grid;grid-template-columns:150px minmax(0,1fr);gap:20px}
+@media(max-width:600px){.det{grid-template-columns:110px minmax(0,1fr);gap:14px}}
+.meta{color:var(--mute);font-size:14px;margin:0 0 12px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.seg button{flex:1;min-width:80px}
+.seg button[aria-pressed=true]{background:var(--cloth);color:var(--cloth-ink);border-color:var(--cloth)}
+.amz{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
+.amz a{display:grid;place-items:center;min-height:48px;border-radius:10px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:700;text-align:center;padding:4px 8px;line-height:1.3}
+.amz a small{font-weight:400;font-size:12px;opacity:.8}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.row label{font-size:14px;color:var(--mute)}
+.danger{color:var(--cloth);border-color:var(--cloth)}
+.field{margin-bottom:14px}.field label{display:block;font-weight:700;margin-bottom:4px}.field small{color:var(--mute);display:block;margin-top:4px;font-size:13px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;transition:.25s;z-index:20;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translateX(-50%)}
+</style>
+<div class="ov" id="detOv"><div class="panel" id="det" role="dialog" aria-modal="true"></div></div>
+
+<div class="ov" id="setOv"><div class="panel" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <button class="close" data-close="setOv" aria-label="閉じる">✕</button>
+  <h2 id="setTitle">設定</h2>
+  <p class="meta">キーはこのブラウザの localStorage にだけ保存され、各APIへの通信以外には送られません。</p>
+  <div class="field"><label for="sKey">Anthropic API キー（必須）</label><input id="sKey" type="password" autocomplete="off" placeholder="sk-ant-..."><small>画像から書名・著者を読み取るのに使います。</small></div>
+  <div class="field"><label for="sModel">読み取りに使うモデル</label>
+    <select id="sModel"><option value="claude-sonnet-5-5">Claude Sonnet 5.5（標準）</option><option value="claude-haiku-5-5">Claude Haiku 5.5（速い・安い）</option><option value="claude-opus-5-5">Claude Opus 5.5（高精度）</option></select></div>
+  <div class="field"><label for="sRak">楽天ウェブサービス アプリID（任意）</label><input id="sRak" autocomplete="off"><small>入れると和書の検索に楽天ブックスも使います。</small></div>
+  <div class="field"><label for="sG">Google Books API キー（任意）</label><input id="sG" autocomplete="off"><small>なくても動きます。検索回数が多いときの制限回避用です。</small></div>
+  <div class="field"><label for="sDom">Amazonの既定</label>
+    <select id="sDom"><option value="auto">自動（和書→.co.jp／洋書→.com）</option><option value="com">いつも amazon.com</option><option value="co.jp">いつも amazon.co.jp</option></select></div>
+  <div class="row" style="margin-bottom:18px"><button class="primary" id="sSave">保存</button></div>
+  <h3 style="margin:0 0 6px">バックアップ</h3>
+  <div class="row"><button id="exp">本棚を書き出す（JSON）</button><label style="display:inline-grid;place-items:center;min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;cursor:pointer;color:var(--ink)">読み込む<input id="imp" type="file" accept="application/json" hidden></label></div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>/^(https:\/\/|data:image\/jpeg;base64,)/.test(u||'')?u:'';
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast('保存できませんでした（ブラウザの設定を確認してください）')}}};
+let books=LS.get('yb.books',[]);
+const cfg=Object.assign({key:'',model:'claude-sonnet-5-5',gkey:'',rakuten:'',domain:'auto'},LS.get('yb.cfg',{}));
+let filter='all',query='';
+const jobs=[];
+const save=()=>LS.set('yb.books',books);
+const STATUS={want:'読みたい',reading:'読んでる',done:'読んだ'};
+
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+
+/* ---------- ISBN / Amazon ---------- */
+const digits=s=>String(s||'').replace(/[^0-9Xx]/g,'').toUpperCase();
+function to10(i){i=digits(i);if(i.length===10)return i;if(i.length!==13||!i.startsWith('978'))return null;const b=i.slice(3,12);let s=0;for(let k=0;k<9;k++)s+=(10-k)*+b[k];const c=(11-s%11)%11;return b+(c===10?'X':c)}
+function to13(i){i=digits(i);if(i.length===13)return i;if(i.length!==10)return '';const b='978'+i.slice(0,9);let s=0;for(let k=0;k<12;k++)s+=(k%2?3:1)*+b[k];return b+((10-s%10)%10)}
+function amzDomain(b){const d=b.domain&&b.domain!=='auto'?b.domain:cfg.domain;if(d!=='auto')return d;return b.lang==='ja'?'co.jp':'com'}
+function amzLinks(b){const host='https://www.amazon.'+amzDomain(b);const kw=encodeURIComponent([b.title,(b.authors||[])[0]].filter(Boolean).join(' '));const i10=to10(b.isbn);
+  return{paper:i10?`${host}/dp/${i10}`:`${host}/s?k=${b.isbn?digits(b.isbn):kw}&i=stripbooks`,kindle:`${host}/s?k=${kw}&i=digital-text`,host}}
+
+/* ---------- 表紙 ---------- */
+const hue=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))%360;return h};
+function cover(b,pill){const u=safeUrl(b.cover);return `<div class="cv" style="--h:${hue(b.title)}">${pill?`<em class="pill">${esc(pill)}</em>`:''}<span>${esc(b.title)}</span>${u?`<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}</div>`}
+
+/* ---------- Claude で画像を読む ---------- */
+const PROMPT=`この画像や文章に登場する「本」をすべて特定してください。画像は SNS 投稿のスクリーンショットのほか、手に持った本の表紙、背表紙、裏表紙、本棚、書店の平台を撮った写真のこともあります。表紙や背表紙の文字、帯、著者名、出版社ロゴ、投稿文、ハッシュタグを手がかりにします。裏表紙のバーコード付近に「ISBN978-…」の数字が読めればそれを isbn に入れます。映画・ドラマ・グッズなど本でないものは含めません。
+次のJSONだけを返してください（前後に説明文を付けない）:
+{"books":[{"title":"書名（表記は原語のまま）","authors":["著者名"],"language":"ja や en などの ISO 639-1","isbn":"画像や文中にISBNが実際に書かれている場合のみ。推測しない。なければ null","confidence":"high | medium | low"}]}
+本が見つからなければ {"books":[]} を返してください。`;
+function draw(bmp,max,q){const s=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
+async function shrink(blob){const bmp=await createImageBitmap(blob);const url=draw(bmp,1568,.85);return{data:url.split(',')[1],url,small:draw(bmp,360,.75)}}
+async function askClaude(img,text){
+  if(!cfg.key)throw new Error('設定で Anthropic API キーを入力してください');
+  const content=[];
+  if(img)content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:img}});
+  content.push({type:'text',text:PROMPT+(text?'\n\n--- 投稿テキスト ---\n'+text:'')});
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:cfg.model,max_tokens:1500,messages:[{role:'user',content}]})});
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok)throw new Error((j.error&&j.error.message)||('APIエラー '+r.status));
+  const t=(j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('');
+  const m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('読み取り結果を解析できませんでした');
+  return(JSON.parse(m[0]).books||[]).filter(b=>b&&b.title).map(b=>({title:String(b.title),authors:Array.isArray(b.authors)?b.authors.map(String):[],language:b.language||'',isbn:b.isbn?digits(b.isbn):'',confidence:b.confidence||''}));
+}
+
+/* ---------- 書誌検索 ---------- */
+async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(String(r.status));return r.json()}
+async function sGoogle(d){
+  const q=d.isbn?'isbn:'+d.isbn:d.title+(d.authors[0]?' inauthor:'+d.authors[0]:'');
+  let u='https://www.googleapis.com/books/v1/volumes?maxResults=5&printType=books&q='+encodeURIComponent(q);if(cfg.gkey)u+='&key='+encodeURIComponent(cfg.gkey);
+  const j=await getJSON(u);
+  return(j.items||[]).map(it=>{const v=it.volumeInfo||{},ids=v.industryIdentifiers||[];const f=t=>(ids.find(x=>x.type===t)||{}).identifier;
+    return{title:(v.title||'')+(v.subtitle?'：'+v.subtitle:''),authors:v.authors||[],publisher:v.publisher||'',year:(v.publishedDate||'').slice(0,4),isbn:f('ISBN_13')||to13(f('ISBN_10')),cover:((v.imageLinks||{}).thumbnail||'').replace(/^http:/,'https:'),lang:v.language||d.language,src:'Google Books'}})}
+async function sOpenLib(d){
+  let u='https://openlibrary.org/search.json?limit=5&fields=title,author_name,isbn,cover_i,first_publish_year,publisher&';
+  u+=d.isbn?'isbn='+d.isbn:'title='+encodeURIComponent(d.title)+(d.authors[0]?'&author='+encodeURIComponent(d.authors[0]):'');
+  const j=await getJSON(u);
+  return(j.docs||[]).map(x=>{const is=x.isbn||[];return{title:x.title||'',authors:x.author_name||[],publisher:(x.publisher||[])[0]||'',year:x.first_publish_year?String(x.first_publish_year):'',isbn:is.find(i=>i.length===13)||to13(is.find(i=>i.length===10)),cover:x.cover_i?`https://covers.openlibrary.org/b/id/${x.cover_i}-M.jpg`:'',lang:d.language,src:'Open Library'}})}
+async function sRakuten(d){
+  if(!cfg.rakuten)return[];
+  let u='https://app.rakuten.co.jp/services/api/BooksBook/Search/20170404?format=json&formatVersion=2&hits=5&applicationId='+encodeURIComponent(cfg.rakuten);
+  u+=d.isbn?'&isbn='+d.isbn:'&title='+encodeURIComponent(d.title)+(d.authors[0]?'&author='+encodeURIComponent(d.authors[0]):'');
+  const j=await getJSON(u);
+  return(j.Items||[]).map(x=>({title:x.title||'',authors:(x.author||'').split('/').filter(Boolean),publisher:x.publisherName||'',year:(x.salesDate||'').slice(0,4),isbn:x.isbn||'',cover:x.largeImageUrl||'',lang:'ja',src:'楽天ブックス'}))}
+async function findBook(d){
+  const order=d.language==='ja'?[sRakuten,sGoogle,sOpenLib]:[sGoogle,sOpenLib,sRakuten];
+  const res=await Promise.allSettled(order.map(f=>f(d)));
+  const out=[],seen=new Map();
+  for(const r of res){if(r.status!=='fulfilled')continue;for(const c of r.value){if(!c.title)continue;
+    const k=c.isbn||(c.title+'|'+(c.authors[0]||'')).toLowerCase();
+    if(seen.has(k)){const o=seen.get(k);if(!o.cover&&c.cover)o.cover=c.cover;continue}
+    seen.set(k,c);out.push(c)}}
+  out.sort((a,b)=>(b.cover?1:0)-(a.cover?1:0));
+  return out.slice(0,4);
+}
+
+/* ---------- 取り込み ---------- */
+async function intake(blob,text){
+  if(!cfg.key){openSettings();return toast('先に Anthropic API キーを入れてください')}
+  const job={id:Date.now()+Math.random(),thumb:'',small:'',state:'読み取り中…',hits:[],busy:true};
+  jobs.unshift(job);renderJobs();
+  try{
+    let img=null;if(blob){const s=await shrink(blob);img=s.data;job.thumb=s.small;job.small=s.small;renderJobs()}
+    const found=await askClaude(img,text);
+    if(!found.length){job.state='本が見つかりませんでした';job.busy=false;return renderJobs()}
+    job.state=`${found.length}冊見つかりました。候補を検索中…`;renderJobs();
+    job.hits=await Promise.all(found.map(async d=>({d,cands:await findBook(d).catch(()=>[])})));
+    job.state=`${found.length}冊見つかりました。正しいものを選んでください`;
+    if(found.length===1&&job.small)job.hits[0].photo=job.small;
+  }catch(e){job.state='エラー：'+(/fetch|network|load failed/i.test(e.message)?'通信できませんでした。アプリ内プレビューではなく Chrome などのブラウザで開いてください':e.message)}
+  job.busy=false;renderJobs();
+}
+function renderJobs(){
+  $('#results').innerHTML=jobs.map((j,ji)=>`<div class="job">
+    <div class="job-top">${j.thumb?`<img src="${j.thumb}" alt="">`:''}<div class="st">${j.busy?'<i class="spin"></i>':''}${esc(j.state)}</div><button class="x" data-dj="${ji}" aria-label="この結果を閉じる">✕</button></div>
+    ${j.hits.map((h,hi)=>`<div class="hit"><h3>『${esc(h.d.title)}』 <span>${esc(h.d.authors.join('、'))}</span></h3>
+      ${h.cands.length?`<div class="cands">${h.cands.map((c,ci)=>`<div class="cand">${cover(c)}<div><div class="t">${esc(c.title)}</div><div class="m">${esc(c.authors.join('、'))}<br>${esc([c.publisher,c.year].filter(Boolean).join(' · '))}<br>${esc(c.src)}</div><button data-add="${ji}.${hi}.${ci}">本棚に追加</button></div></div>`).join('')}</div>`:'<p class="meta">候補が見つかりませんでした。</p>'}
+      <button class="raw" data-add="${ji}.${hi}.raw">読み取り結果のまま追加</button></div>`).join('')}
+  </div>`).join('');
+}
+function addFrom(key){
+  const [ji,hi,ci]=key.split('.');const h=jobs[ji].hits[hi];
+  const c=ci==='raw'?{title:h.d.title,authors:h.d.authors,publisher:'',year:'',isbn:h.d.isbn,cover:'',lang:h.d.language,src:'AI読み取り'}:h.cands[ci];
+  if(!c.cover&&h.photo)c.cover=h.photo;
+  const dup=books.find(b=>(c.isbn&&b.isbn===c.isbn)||b.title===c.title);
+  if(dup)return toast('すでに本棚にあります');
+  books.unshift({id:String(Date.now())+Math.random().toString(36).slice(2,6),title:c.title,authors:c.authors,publisher:c.publisher,year:c.year,isbn:c.isbn||'',cover:safeUrl(c.cover),lang:c.lang||h.d.language||'',src:c.src,status:'want',note:'',domain:'auto',added:Date.now()});
+  save();renderShelf();toast('『'+c.title+'』を追加しました');
+}
+
+/* ---------- 本棚 ---------- */
+function renderShelf(){
+  const q=query.trim().toLowerCase();
+  const list=books.filter(b=>(filter==='all'||b.status===filter)&&(!q||(b.title+' '+b.authors.join(' ')).toLowerCase().includes(q)));
+  $('#count').textContent=`${books.length}冊`;
+  $('#grid').innerHTML=list.length?list.map(b=>`<button class="book" data-open="${esc(b.id)}">${cover(b,b.status!=='want'?STATUS[b.status]:'')}<div class="t">${esc(b.title)}</div><div class="a">${esc(b.authors.join('、'))}</div></button>`).join('')
+    :`<div class="empty" style="grid-column:1/-1">${books.length?'条件に合う本はありません。':'まだ本がありません。上にスクショを貼ってみてください。'}</div>`;
+}
+let cur=null,delArm=false,noteT;
+function openDetail(id){
+  cur=books.find(b=>b.id===id);if(!cur)return;delArm=false;
+  const L=amzLinks(cur);
+  $('#det').innerHTML=`<button class="close" data-close="detOv" aria-label="閉じる">✕</button>
+  <div class="det"><div>${cover(cur)}</div><div>
+    <h2>${esc(cur.title)}</h2>
+    <p class="meta">${esc(cur.authors.join('、'))}${cur.publisher?'<br>'+esc(cur.publisher):''}${cur.year?' · '+esc(cur.year):''}${cur.isbn?'<br>ISBN '+esc(cur.isbn):''}</p>
+    <div class="seg">${Object.entries(STATUS).map(([k,v])=>`<button data-st="${k}" aria-pressed="${cur.status===k}">${v}</button>`).join('')}</div>
+    <div class="amz"><a href="${esc(L.paper)}" target="_blank" rel="noopener">紙の本<small>${esc(L.host.replace('https://www.',''))}</small></a><a href="${esc(L.kindle)}" target="_blank" rel="noopener">Kindle版をさがす<small>${esc(L.host.replace('https://www.',''))}</small></a></div>
+    <div class="row"><label for="dDom">このページを開くAmazon</label><select id="dDom" style="width:auto"><option value="auto">既定に合わせる</option><option value="com">amazon.com</option><option value="co.jp">amazon.co.jp</option></select></div>
+  </div></div>
+  <div class="field" style="margin-top:16px"><label for="dNote">メモ（どこで知ったか、など）</label><textarea id="dNote" rows="3">${esc(cur.note)}</textarea></div>
+  <div class="row" style="justify-content:space-between"><span class="meta" style="margin:0">${esc(cur.src||'')} · ${new Date(cur.added).toLocaleDateString('ja-JP')} に追加</span><button class="danger" id="dDel">本棚から削除</button></div>`;
+  $('#dDom').value=cur.domain||'auto';
+  $('#detOv').classList.add('on');
+}
+
+/* ---------- イベント ---------- */
+const drop=$('#drop');
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,()=>drop.classList.remove('over')));
+drop.addEventListener('drop',ev=>{ev.preventDefault();const fs=[...ev.dataTransfer.files].filter(f=>f.type.startsWith('image/'));if(fs.length)fs.forEach(f=>intake(f));else{const t=ev.dataTransfer.getData('text');if(t)intake(null,t)}});
+document.addEventListener('paste',ev=>{
+  if(ev.target.closest&&ev.target.closest('input,textarea'))return;
+  const items=[...(ev.clipboardData||{}).items||[]];const img=items.find(i=>i.type.startsWith('image/'));
+  if(img){ev.preventDefault();intake(img.getAsFile())}
+  else{const t=ev.clipboardData.getData('text');if(t.trim()){ev.preventDefault();intake(null,t)}}
+});
+['#file','#cam'].forEach(id=>$(id).addEventListener('change',e=>{[...e.target.files].forEach(f=>intake(f));e.target.value=''}));
+$('#toggleText').addEventListener('click',()=>{$('#textin').classList.toggle('on');$('#textq').focus()});
+$('#textGo').addEventListener('click',()=>{const t=$('#textq').value.trim();if(t){intake(null,t);$('#textq').value=''}});
+$('#results').addEventListener('click',e=>{const a=e.target.closest('[data-add]');if(a)return addFrom(a.dataset.add);const x=e.target.closest('[data-dj]');if(x){jobs.splice(+x.dataset.dj,1);renderJobs()}});
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;filter=b.dataset.f;$('#tabs').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));renderShelf()});
+$('#find').addEventListener('input',e=>{query=e.target.value;renderShelf()});
+$('#grid').addEventListener('click',e=>{const b=e.target.closest('[data-open]');if(b)openDetail(b.dataset.open)});
+$('#det').addEventListener('click',e=>{
+  const s=e.target.closest('[data-st]');if(s){cur.status=s.dataset.st;save();renderShelf();$('#det').querySelectorAll('[data-st]').forEach(x=>x.setAttribute('aria-pressed',x===s))}
+  if(e.target.id==='dDel'){if(!delArm){delArm=true;e.target.textContent='もう一度押すと削除';return}books=books.filter(b=>b!==cur);save();renderShelf();$('#detOv').classList.remove('on');toast('削除しました')}
+});
+$('#det').addEventListener('input',e=>{if(e.target.id==='dNote'){clearTimeout(noteT);noteT=setTimeout(()=>{cur.note=e.target.value;save()},400)}});
+$('#det').addEventListener('change',e=>{if(e.target.id==='dDom'){cur.domain=e.target.value;save();openDetail(cur.id)}});
+document.addEventListener('click',e=>{const c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).classList.remove('on');if(e.target.classList&&e.target.classList.contains('ov'))e.target.classList.remove('on')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.ov.on').forEach(o=>o.classList.remove('on'))});
+
+function openSettings(){$('#sKey').value=cfg.key;$('#sModel').value=cfg.model;$('#sRak').value=cfg.rakuten;$('#sG').value=cfg.gkey;$('#sDom').value=cfg.domain;$('#setOv').classList.add('on')}
+$('#openSettings').addEventListener('click',openSettings);
+$('#sSave').addEventListener('click',()=>{cfg.key=$('#sKey').value.trim();cfg.model=$('#sModel').value;cfg.rakuten=$('#sRak').value.trim();cfg.gkey=$('#sG').value.trim();cfg.domain=$('#sDom').value;LS.set('yb.cfg',cfg);$('#keyWarn').classList.toggle('on',!cfg.key);$('#setOv').classList.remove('on');toast('保存しました')});
+$('#exp').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(books,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='yomitai-hondana.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)});
+$('#imp').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const arr=JSON.parse(await f.text());if(!Array.isArray(arr))throw 0;let n=0;for(const b of arr){if(!b||!b.title||books.some(x=>x.id===b.id))continue;books.push({status:'want',note:'',domain:'auto',authors:[],added:Date.now(),...b,cover:safeUrl(b.cover)});n++}save();renderShelf();toast(n+'冊を読み込みました')}catch(err){toast('読み込めないファイルです')}e.target.value=''});
+
+$('#keyWarn').classList.toggle('on',!cfg.key);
+renderShelf();
+}
+</script>
+</body>
+</html>
