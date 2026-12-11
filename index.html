@@ -113,6 +113,8 @@ header p{margin:6px 0 0;color:var(--mute)}
 .cand .cv{box-shadow:none;padding:4px}.cand .cv span{font-size:10px}
 .book .t{margin-top:14px;font-size:14px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .book .a{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.book .p{font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notes{font-size:12px;color:var(--mute);margin:6px 0 0}
 .pill{position:absolute;top:6px;right:6px;z-index:1;font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff}
 .empty{border:1px dashed var(--line);border-radius:16px;padding:36px 20px;text-align:center;color:var(--mute)}
 </style>
@@ -161,7 +163,8 @@ header p{margin:6px 0 0;color:var(--mute)}
   <div class="field"><label for="sKey">Anthropic API キー（必須）</label><input id="sKey" type="password" autocomplete="off" placeholder="sk-ant-..."><small>画像から書名・著者を読み取るのに使います。</small></div>
   <div class="field"><label for="sModel">読み取りに使うモデル</label>
     <select id="sModel"><option value="claude-sonnet-5-5">Claude Sonnet 5.5（標準）</option><option value="claude-haiku-5-5">Claude Haiku 5.5（速い・安い）</option><option value="claude-opus-5-5">Claude Opus 5.5（高精度）</option></select></div>
-  <div class="field"><label for="sRak">楽天ウェブサービス アプリID（任意）</label><input id="sRak" autocomplete="off"><small>入れると和書の検索に楽天ブックスも使います。</small></div>
+  <div class="field"><label for="sRak">楽天ウェブサービス アプリID（任意）</label><input id="sRak" autocomplete="off" placeholder="UUID形式のアプリID"></div>
+  <div class="field"><label for="sRakK">楽天ウェブサービス アクセスキー（任意）</label><input id="sRakK" type="password" autocomplete="off" placeholder="pk_..."><small>2つとも入れると和書の検索に楽天ブックスも使います（表紙・発売日に強い）。楽天側のアプリ設定で、許可するWebサイトURLにこのページのドメインを登録してください。</small></div>
   <div class="field"><label for="sG">Google Books API キー（任意）</label><input id="sG" autocomplete="off"><small>なくても動きます。検索回数が多いときの制限回避用です。</small></div>
   <div class="field"><label for="sDom">Amazonの既定</label>
     <select id="sDom"><option value="auto">自動（和書→.co.jp／洋書→.com）</option><option value="com">いつも amazon.com</option><option value="co.jp">いつも amazon.co.jp</option></select></div>
@@ -176,9 +179,10 @@ header p{margin:6px 0 0;color:var(--mute)}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeUrl=u=>/^(https:\/\/|data:image\/jpeg;base64,)/.test(u||'')?u:'';
-const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast('保存できませんでした（ブラウザの設定を確認してください）')}}};
+const enc=encodeURIComponent;
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){toast('保存できませんでした（容量がいっぱいの可能性があります）');return false}}};
 let books=LS.get('yb.books',[]);
-const cfg=Object.assign({key:'',model:'claude-sonnet-5-5',gkey:'',rakuten:'',domain:'auto'},LS.get('yb.cfg',{}));
+const cfg=Object.assign({key:'',model:'claude-sonnet-5-5',gkey:'',rakId:'',rakKey:'',domain:'auto'},LS.get('yb.cfg',{}));
 let filter='all',query='';
 const jobs=[];
 const save=()=>LS.set('yb.books',books);
@@ -186,122 +190,163 @@ const STATUS={want:'読みたい',reading:'読んでる',done:'読んだ'};
 
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
 
-/* ---------- ISBN / Amazon ---------- */
+/* ---------- ISBN・日付・Amazon ---------- */
 const digits=s=>String(s||'').replace(/[^0-9Xx]/g,'').toUpperCase();
 function to10(i){i=digits(i);if(i.length===10)return i;if(i.length!==13||!i.startsWith('978'))return null;const b=i.slice(3,12);let s=0;for(let k=0;k<9;k++)s+=(10-k)*+b[k];const c=(11-s%11)%11;return b+(c===10?'X':c)}
 function to13(i){i=digits(i);if(i.length===13)return i;if(i.length!==10)return '';const b='978'+i.slice(0,9);let s=0;for(let k=0;k<12;k++)s+=(k%2?3:1)*+b[k];return b+((10-s%10)%10)}
+function fmtDate(s){s=String(s||'').trim();const m=s.match(/(\d{4})(?:\D{1,2}(\d{1,2}))?(?:\D{1,2}(\d{1,2}))?/);if(!m)return s;return m[1]+'年'+(m[2]&&+m[2]<=12?+m[2]+'月':'')+(m[2]&&m[3]&&+m[3]<=31?+m[3]+'日':'')}
+const pubLine=b=>[b.publisher,fmtDate(b.date||b.year)].filter(Boolean).join(' · ');
 function amzDomain(b){const d=b.domain&&b.domain!=='auto'?b.domain:cfg.domain;if(d!=='auto')return d;return b.lang==='ja'?'co.jp':'com'}
-function amzLinks(b){const host='https://www.amazon.'+amzDomain(b);const kw=encodeURIComponent([b.title,(b.authors||[])[0]].filter(Boolean).join(' '));const i10=to10(b.isbn);
+function amzLinks(b){const host='https://www.amazon.'+amzDomain(b);const kw=enc([b.title,(b.authors||[])[0]].filter(Boolean).join(' '));const i10=to10(b.isbn);
   return{paper:i10?`${host}/dp/${i10}`:`${host}/s?k=${b.isbn?digits(b.isbn):kw}&i=stripbooks`,kindle:`${host}/s?k=${kw}&i=digital-text`,host}}
 
-/* ---------- 表紙 ---------- */
+/* ---------- 表紙：ネットの表紙 → ISBNから書影 → 切り抜き → 自動生成 ---------- */
 const hue=s=>{let h=0;for(const c of String(s))h=(h*31+c.charCodeAt(0))%360;return h};
-function cover(b,pill){const u=safeUrl(b.cover);return `<div class="cv" style="--h:${hue(b.title)}">${pill?`<em class="pill">${esc(pill)}</em>`:''}<span>${esc(b.title)}</span>${u?`<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:''}</div>`}
+function coverSrcs(b){const s=[],i=digits(b.isbn).length===13?digits(b.isbn):'';
+  if(safeUrl(b.cover))s.push(b.cover);
+  if(i){s.push(`https://ndlsearch.ndl.go.jp/thumbnail/${i}.jpg`);s.push(`https://covers.openlibrary.org/b/isbn/${i}-M.jpg?default=false`)}
+  if(safeUrl(b.crop))s.push(b.crop);
+  return[...new Set(s)]}
+window.__nx=img=>{let n=[];try{n=JSON.parse(img.dataset.next||'[]')}catch(e){}if(!n.length)return img.remove();img.dataset.next=JSON.stringify(n.slice(1));img.src=n[0]};
+window.__ck=img=>{if(img.naturalWidth<20||img.naturalHeight<20)window.__nx(img)};
+function cover(b,pill){const s=coverSrcs(b);return `<div class="cv" style="--h:${hue(b.title)}">${pill?`<em class="pill">${esc(pill)}</em>`:''}<span>${esc(b.title)}</span>${s.length?`<img src="${esc(s[0])}" data-next="${esc(JSON.stringify(s.slice(1)))}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="__ck(this)" onerror="__nx(this)">`:''}</div>`}
 
-/* ---------- Claude で画像を読む ---------- */
-const PROMPT=`この画像や文章に登場する「本」をすべて特定してください。画像は SNS 投稿のスクリーンショットのほか、手に持った本の表紙、背表紙、裏表紙、本棚、書店の平台を撮った写真のこともあります。表紙や背表紙の文字、帯、著者名、出版社ロゴ、投稿文、ハッシュタグを手がかりにします。裏表紙のバーコード付近に「ISBN978-…」の数字が読めればそれを isbn に入れます。映画・ドラマ・グッズなど本でないものは含めません。
+/* ---------- 画像処理 ---------- */
+function toJpeg(bmp,max,q,sx=0,sy=0,sw=bmp.width,sh=bmp.height){const k=Math.min(1,max/Math.max(sw,sh));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));c.getContext('2d').drawImage(bmp,sx,sy,sw,sh,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
+function cropBox(bmp,box){
+  if(!Array.isArray(box)||box.length!==4)return '';
+  let[x1,y1,x2,y2]=box.map(Number);if([x1,y1,x2,y2].some(v=>!isFinite(v)))return '';
+  if(x2<x1)[x1,x2]=[x2,x1];if(y2<y1)[y1,y2]=[y2,y1];
+  const W=bmp.width,H=bmp.height,px=(x2-x1)*.02,py=(y2-y1)*.02;
+  const sx=Math.max(0,(x1-px)/1000*W),sy=Math.max(0,(y1-py)/1000*H),ex=Math.min(W,(x2+px)/1000*W),ey=Math.min(H,(y2+py)/1000*H);
+  if(ex-sx<24||ey-sy<24)return '';
+  return toJpeg(bmp,360,.78,sx,sy,ex-sx,ey-sy)}
+
+/* ---------- Claude で読む ---------- */
+const PROMPT=`この画像や文章に登場する「本」をすべて特定してください。画像は SNS 投稿のスクリーンショットのほか、手に持った本の表紙、背表紙、裏表紙、本棚、書店の平台を撮った写真のこともあります。表紙や背表紙の文字、帯、著者名、出版社ロゴ、投稿文、ハッシュタグを手がかりにします。映画・ドラマ・グッズなど本でないものは含めません。
 次のJSONだけを返してください（前後に説明文を付けない）:
-{"books":[{"title":"書名（表記は原語のまま）","authors":["著者名"],"language":"ja や en などの ISO 639-1","isbn":"画像や文中にISBNが実際に書かれている場合のみ。推測しない。なければ null","confidence":"high | medium | low"}]}
+{"books":[{"title":"書名（表記は原語のまま。サブタイトルは含めない）","authors":["著者名"],"publisher":"表紙・背・帯に出版社名が読めればその名前、なければ null","language":"ja や en などの ISO 639-1","isbn":"画像や文中にISBNが実際に書かれている場合のみ。推測しない。なければ null","box":[x1,y1,x2,y2],"confidence":"high | medium | low"}]}
+box は画像の中でその本の表紙（表紙が見えなければ本そのもの）が写っている範囲です。画像の左上を(0,0)、右下を(1000,1000)とした整数座標で、表紙の四隅にできるだけぴったり合わせてください。画像がない場合や本の姿が写っていない場合は null。
 本が見つからなければ {"books":[]} を返してください。`;
-function draw(bmp,max,q){const s=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*s);c.height=Math.round(bmp.height*s);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return c.toDataURL('image/jpeg',q)}
-async function shrink(blob){const bmp=await createImageBitmap(blob);const url=draw(bmp,1568,.85);return{data:url.split(',')[1],url,small:draw(bmp,360,.75)}}
 async function askClaude(img,text){
-  if(!cfg.key)throw new Error('設定で Anthropic API キーを入力してください');
   const content=[];
   if(img)content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:img}});
   content.push({type:'text',text:PROMPT+(text?'\n\n--- 投稿テキスト ---\n'+text:'')});
-  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:cfg.model,max_tokens:1500,messages:[{role:'user',content}]})});
+  const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:cfg.model,max_tokens:2000,messages:[{role:'user',content}]})});
   let j={};try{j=await r.json()}catch(e){}
   if(!r.ok)throw new Error((j.error&&j.error.message)||('APIエラー '+r.status));
   const t=(j.content||[]).filter(c=>c.type==='text').map(c=>c.text).join('');
   const m=t.match(/\{[\s\S]*\}/);if(!m)throw new Error('読み取り結果を解析できませんでした');
-  return(JSON.parse(m[0]).books||[]).filter(b=>b&&b.title).map(b=>({title:String(b.title),authors:Array.isArray(b.authors)?b.authors.map(String):[],language:b.language||'',isbn:b.isbn?digits(b.isbn):'',confidence:b.confidence||''}));
+  return(JSON.parse(m[0]).books||[]).filter(b=>b&&b.title).map(b=>({title:String(b.title),authors:Array.isArray(b.authors)?b.authors.map(String):[],publisher:b.publisher?String(b.publisher):'',language:b.language||'',isbn:b.isbn?digits(b.isbn):'',box:b.box||null,confidence:b.confidence||''}));
 }
 
 /* ---------- 書誌検索 ---------- */
-async function getJSON(u){const r=await fetch(u);if(!r.ok)throw new Error(String(r.status));return r.json()}
+async function getJSON(u){const r=await fetch(u);let j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error((j.error&&(j.error.message||j.error))||j.error_description||String(r.status));return j}
+const cleanAuthor=a=>String(a||'').replace(/\s*[,，]?\s*(著|編|訳|作|文|絵|監修|編著|著者)$/,'').trim();
 async function sGoogle(d){
-  const q=d.isbn?'isbn:'+d.isbn:d.title+(d.authors[0]?' inauthor:'+d.authors[0]:'');
-  let u='https://www.googleapis.com/books/v1/volumes?maxResults=5&printType=books&q='+encodeURIComponent(q);if(cfg.gkey)u+='&key='+encodeURIComponent(cfg.gkey);
-  const j=await getJSON(u);
-  return(j.items||[]).map(it=>{const v=it.volumeInfo||{},ids=v.industryIdentifiers||[];const f=t=>(ids.find(x=>x.type===t)||{}).identifier;
-    return{title:(v.title||'')+(v.subtitle?'：'+v.subtitle:''),authors:v.authors||[],publisher:v.publisher||'',year:(v.publishedDate||'').slice(0,4),isbn:f('ISBN_13')||to13(f('ISBN_10')),cover:((v.imageLinks||{}).thumbnail||'').replace(/^http:/,'https:'),lang:v.language||d.language,src:'Google Books'}})}
+  const go=async q=>{let u='https://www.googleapis.com/books/v1/volumes?maxResults=5&printType=books&q='+enc(q);if(cfg.gkey)u+='&key='+enc(cfg.gkey);return(await getJSON(u)).items||[]};
+  let items=await go(d.isbn?'isbn:'+d.isbn:d.title+(d.authors[0]?' inauthor:'+d.authors[0]:''));
+  if(!items.length&&!d.isbn)items=await go(d.title);
+  return items.map(it=>{const v=it.volumeInfo||{},ids=v.industryIdentifiers||[];const f=t=>(ids.find(x=>x.type===t)||{}).identifier;
+    return{title:(v.title||'')+(v.subtitle?'：'+v.subtitle:''),authors:v.authors||[],publisher:v.publisher||'',date:v.publishedDate||'',isbn:f('ISBN_13')||to13(f('ISBN_10')),cover:((v.imageLinks||{}).thumbnail||'').replace(/^http:/,'https:'),lang:v.language||d.language}})}
 async function sOpenLib(d){
   let u='https://openlibrary.org/search.json?limit=5&fields=title,author_name,isbn,cover_i,first_publish_year,publisher&';
-  u+=d.isbn?'isbn='+d.isbn:'title='+encodeURIComponent(d.title)+(d.authors[0]?'&author='+encodeURIComponent(d.authors[0]):'');
+  u+=d.isbn?'isbn='+d.isbn:'title='+enc(d.title)+(d.authors[0]?'&author='+enc(d.authors[0]):'');
   const j=await getJSON(u);
-  return(j.docs||[]).map(x=>{const is=x.isbn||[];return{title:x.title||'',authors:x.author_name||[],publisher:(x.publisher||[])[0]||'',year:x.first_publish_year?String(x.first_publish_year):'',isbn:is.find(i=>i.length===13)||to13(is.find(i=>i.length===10)),cover:x.cover_i?`https://covers.openlibrary.org/b/id/${x.cover_i}-M.jpg`:'',lang:d.language,src:'Open Library'}})}
+  return(j.docs||[]).map(x=>{const is=x.isbn||[];return{title:x.title||'',authors:x.author_name||[],publisher:(x.publisher||[])[0]||'',date:x.first_publish_year?String(x.first_publish_year):'',isbn:is.find(i=>i.length===13)||to13(is.find(i=>i.length===10)),cover:x.cover_i?`https://covers.openlibrary.org/b/id/${x.cover_i}-M.jpg`:'',lang:d.language}})}
+async function sNDL(d){
+  let u='https://ndlsearch.ndl.go.jp/api/opensearch?cnt=6&';
+  u+=d.isbn?'isbn='+d.isbn:'title='+enc(d.title)+(d.authors[0]?'&creator='+enc(cleanAuthor(d.authors[0]).replace(/\s+/g,'')):'');
+  const r=await fetch(u);if(!r.ok)throw new Error(String(r.status));
+  const x=new DOMParser().parseFromString(await r.text(),'application/xml');
+  return[...x.getElementsByTagName('item')].map(it=>{
+    const g=t=>{const e=it.getElementsByTagName(t)[0];return e?e.textContent.trim():''};
+    const ids=[...it.getElementsByTagName('dc:identifier')].map(e=>digits(e.textContent));
+    const au=[...it.getElementsByTagName('dc:creator')].map(e=>cleanAuthor(e.textContent)).filter(Boolean);
+    return{title:g('dc:title')||g('title'),authors:au.length?au:(g('author')?g('author').split(/[,、]/).map(cleanAuthor).filter(Boolean):[]),publisher:g('dc:publisher'),date:g('dcterms:issued')||g('dc:date')||g('pubDate'),isbn:ids.find(v=>v.length===13&&/^97[89]/.test(v))||to13(ids.find(v=>v.length===10)),cover:'',lang:'ja'}}).filter(b=>b.isbn)}
 async function sRakuten(d){
-  if(!cfg.rakuten)return[];
-  let u='https://app.rakuten.co.jp/services/api/BooksBook/Search/20170404?format=json&formatVersion=2&hits=5&applicationId='+encodeURIComponent(cfg.rakuten);
-  u+=d.isbn?'&isbn='+d.isbn:'&title='+encodeURIComponent(d.title)+(d.authors[0]?'&author='+encodeURIComponent(d.authors[0]):'');
+  if(!cfg.rakId||!cfg.rakKey)return null;
+  let u='https://openapi.rakuten.co.jp/services/api/BooksBook/Search/20170404?format=json&formatVersion=2&hits=5&applicationId='+enc(cfg.rakId)+'&accessKey='+enc(cfg.rakKey);
+  u+=d.isbn?'&isbn='+d.isbn:'&title='+enc(d.title)+(d.authors[0]?'&author='+enc(cleanAuthor(d.authors[0])):'');
   const j=await getJSON(u);
-  return(j.Items||[]).map(x=>({title:x.title||'',authors:(x.author||'').split('/').filter(Boolean),publisher:x.publisherName||'',year:(x.salesDate||'').slice(0,4),isbn:x.isbn||'',cover:x.largeImageUrl||'',lang:'ja',src:'楽天ブックス'}))}
+  return(j.Items||[]).map(x=>{x=x.Item||x;return{title:x.title||'',authors:(x.author||'').split('/').map(cleanAuthor).filter(Boolean),publisher:x.publisherName||'',date:x.salesDate||'',isbn:x.isbn||'',cover:x.largeImageUrl||'',lang:'ja'}})}
+const SOURCES={rak:['楽天ブックス',sRakuten],ndl:['国立国会図書館',sNDL],g:['Google Books',sGoogle],ol:['Open Library',sOpenLib]};
+const normT=s=>String(s||'').toLowerCase().replace(/[\s：:・、,.\-－―〜~「」『』()（）]/g,'');
 async function findBook(d){
-  const order=d.language==='ja'?[sRakuten,sGoogle,sOpenLib]:[sGoogle,sOpenLib,sRakuten];
-  const res=await Promise.allSettled(order.map(f=>f(d)));
-  const out=[],seen=new Map();
-  for(const r of res){if(r.status!=='fulfilled')continue;for(const c of r.value){if(!c.title)continue;
-    const k=c.isbn||(c.title+'|'+(c.authors[0]||'')).toLowerCase();
-    if(seen.has(k)){const o=seen.get(k);if(!o.cover&&c.cover)o.cover=c.cover;continue}
-    seen.set(k,c);out.push(c)}}
-  out.sort((a,b)=>(b.cover?1:0)-(a.cover?1:0));
-  return out.slice(0,4);
+  const order=d.language==='ja'?['rak','ndl','g','ol']:['g','ol','ndl','rak'];
+  const res=await Promise.allSettled(order.map(k=>SOURCES[k][1](d)));
+  const out=[],byKey=new Map(),notes=[];
+  res.forEach((r,i)=>{const name=SOURCES[order[i]][0];
+    if(r.status==='rejected'){notes.push(name+'：エラー（'+r.reason.message+'）');return}
+    if(r.value===null)return;
+    if(!r.value.length){notes.push(name+'：0件');return}
+    for(const c of r.value){if(!c.title)continue;c.src=name;
+      const k=c.isbn||normT(c.title)+'|'+normT(c.authors[0]);
+      const o=byKey.get(k);
+      if(o){for(const f of['cover','publisher','date','isbn'])if(!o[f]&&c[f])o[f]=c[f];if(!o.src.includes(name))o.src+=' + '+name;continue}
+      byKey.set(k,c);out.push(c)}});
+  const t0=normT(d.title);
+  const score=c=>(normT(c.title).includes(t0)||t0.includes(normT(c.title))?4:0)+(c.cover?2:0)+(c.isbn?1:0)+(c.publisher?1:0);
+  out.sort((a,b)=>score(b)-score(a));
+  return{cands:out.slice(0,4),notes};
 }
 
 /* ---------- 取り込み ---------- */
 async function intake(blob,text){
   if(!cfg.key){openSettings();return toast('先に Anthropic API キーを入れてください')}
-  const job={id:Date.now()+Math.random(),thumb:'',small:'',state:'読み取り中…',hits:[],busy:true};
+  const job={thumb:'',state:'読み取り中…',hits:[],busy:true};
   jobs.unshift(job);renderJobs();
   try{
-    let img=null;if(blob){const s=await shrink(blob);img=s.data;job.thumb=s.small;job.small=s.small;renderJobs()}
+    let img=null,bmp=null;
+    if(blob){bmp=await createImageBitmap(blob);const big=toJpeg(bmp,1568,.85);img=big.split(',')[1];job.thumb=toJpeg(bmp,200,.7);renderJobs()}
     const found=await askClaude(img,text);
     if(!found.length){job.state='本が見つかりませんでした';job.busy=false;return renderJobs()}
     job.state=`${found.length}冊見つかりました。候補を検索中…`;renderJobs();
-    job.hits=await Promise.all(found.map(async d=>({d,cands:await findBook(d).catch(()=>[])})));
+    job.hits=await Promise.all(found.map(async d=>{const r=await findBook(d).catch(e=>({cands:[],notes:[e.message]}));
+      const crop=bmp?cropBox(bmp,d.box):'';
+      r.cands.forEach(c=>c.crop=crop);
+      return{d,crop,cands:r.cands,notes:r.notes}}));
     job.state=`${found.length}冊見つかりました。正しいものを選んでください`;
-    if(found.length===1&&job.small)job.hits[0].photo=job.small;
-  }catch(e){job.state='エラー：'+(/fetch|network|load failed/i.test(e.message)?'通信できませんでした。アプリ内プレビューではなく Chrome などのブラウザで開いてください':e.message)}
+  }catch(e){job.state='エラー：'+(/fetch|network|load failed/i.test(e.message)?'通信できませんでした。ネット接続を確認してください':e.message)}
   job.busy=false;renderJobs();
 }
 function renderJobs(){
   $('#results').innerHTML=jobs.map((j,ji)=>`<div class="job">
-    <div class="job-top">${j.thumb?`<img src="${j.thumb}" alt="">`:''}<div class="st">${j.busy?'<i class="spin"></i>':''}${esc(j.state)}</div><button class="x" data-dj="${ji}" aria-label="この結果を閉じる">✕</button></div>
+    <div class="job-top">${j.thumb?`<img src="${esc(j.thumb)}" alt="">`:''}<div class="st">${j.busy?'<i class="spin"></i>':''}${esc(j.state)}</div><button class="x" data-dj="${ji}" aria-label="この結果を閉じる">✕</button></div>
     ${j.hits.map((h,hi)=>`<div class="hit"><h3>『${esc(h.d.title)}』 <span>${esc(h.d.authors.join('、'))}</span></h3>
-      ${h.cands.length?`<div class="cands">${h.cands.map((c,ci)=>`<div class="cand">${cover(c)}<div><div class="t">${esc(c.title)}</div><div class="m">${esc(c.authors.join('、'))}<br>${esc([c.publisher,c.year].filter(Boolean).join(' · '))}<br>${esc(c.src)}</div><button data-add="${ji}.${hi}.${ci}">本棚に追加</button></div></div>`).join('')}</div>`:'<p class="meta">候補が見つかりませんでした。</p>'}
+      ${h.cands.length?`<div class="cands">${h.cands.map((c,ci)=>`<div class="cand">${cover(c)}<div><div class="t">${esc(c.title)}</div><div class="m">${esc(c.authors.join('、'))}<br>${esc(pubLine(c)||'出版情報なし')}<br>${esc(c.src)}</div><button data-add="${ji}.${hi}.${ci}">本棚に追加</button></div></div>`).join('')}</div>`:'<p class="meta" style="margin:0">候補が見つかりませんでした。</p>'}
+      ${h.notes.length?`<p class="notes">${esc(h.notes.join(' ／ '))}</p>`:''}
       <button class="raw" data-add="${ji}.${hi}.raw">読み取り結果のまま追加</button></div>`).join('')}
   </div>`).join('');
 }
 function addFrom(key){
-  const [ji,hi,ci]=key.split('.');const h=jobs[ji].hits[hi];
-  const c=ci==='raw'?{title:h.d.title,authors:h.d.authors,publisher:'',year:'',isbn:h.d.isbn,cover:'',lang:h.d.language,src:'AI読み取り'}:h.cands[ci];
-  if(!c.cover&&h.photo)c.cover=h.photo;
-  const dup=books.find(b=>(c.isbn&&b.isbn===c.isbn)||b.title===c.title);
-  if(dup)return toast('すでに本棚にあります');
-  books.unshift({id:String(Date.now())+Math.random().toString(36).slice(2,6),title:c.title,authors:c.authors,publisher:c.publisher,year:c.year,isbn:c.isbn||'',cover:safeUrl(c.cover),lang:c.lang||h.d.language||'',src:c.src,status:'want',note:'',domain:'auto',added:Date.now()});
-  save();renderShelf();toast('『'+c.title+'』を追加しました');
+  const[ji,hi,ci]=key.split('.');const h=jobs[ji].hits[hi];
+  const c=ci==='raw'?{title:h.d.title,authors:h.d.authors,publisher:h.d.publisher,date:'',isbn:h.d.isbn,cover:'',lang:h.d.language,src:'AI読み取り'}:h.cands[ci];
+  if(books.find(b=>(c.isbn&&b.isbn===c.isbn)||normT(b.title)===normT(c.title)))return toast('すでに本棚にあります');
+  books.unshift({id:String(Date.now())+Math.random().toString(36).slice(2,6),title:c.title,authors:c.authors,publisher:c.publisher||'',date:c.date||'',isbn:c.isbn||'',cover:safeUrl(c.cover)&&!c.cover.startsWith('data:')?c.cover:'',crop:c.cover?'':(h.crop||''),lang:c.lang||h.d.language||'',src:c.src,status:'want',note:'',domain:'auto',added:Date.now()});
+  if(!save()){books.shift();return}
+  renderShelf();toast('『'+c.title+'』を追加しました');
 }
 
 /* ---------- 本棚 ---------- */
 function renderShelf(){
   const q=query.trim().toLowerCase();
-  const list=books.filter(b=>(filter==='all'||b.status===filter)&&(!q||(b.title+' '+b.authors.join(' ')).toLowerCase().includes(q)));
+  const list=books.filter(b=>(filter==='all'||b.status===filter)&&(!q||(b.title+' '+b.authors.join(' ')+' '+(b.publisher||'')).toLowerCase().includes(q)));
   $('#count').textContent=`${books.length}冊`;
-  $('#grid').innerHTML=list.length?list.map(b=>`<button class="book" data-open="${esc(b.id)}">${cover(b,b.status!=='want'?STATUS[b.status]:'')}<div class="t">${esc(b.title)}</div><div class="a">${esc(b.authors.join('、'))}</div></button>`).join('')
-    :`<div class="empty" style="grid-column:1/-1">${books.length?'条件に合う本はありません。':'まだ本がありません。上にスクショを貼ってみてください。'}</div>`;
+  $('#grid').innerHTML=list.length?list.map(b=>`<button class="book" data-open="${esc(b.id)}">${cover(b,b.status!=='want'?STATUS[b.status]:'')}<div class="t">${esc(b.title)}</div><div class="a">${esc(b.authors.join('、'))}</div><div class="p">${esc(pubLine(b))}</div></button>`).join('')
+    :`<div class="empty" style="grid-column:1/-1">${books.length?'条件に合う本はありません。':'まだ本がありません。上にスクショや本の写真を貼ってみてください。'}</div>`;
 }
 let cur=null,delArm=false,noteT;
 function openDetail(id){
   cur=books.find(b=>b.id===id);if(!cur)return;delArm=false;
-  const L=amzLinks(cur);
+  const L=amzLinks(cur),dom=L.host.replace('https://www.','');
   $('#det').innerHTML=`<button class="close" data-close="detOv" aria-label="閉じる">✕</button>
   <div class="det"><div>${cover(cur)}</div><div>
     <h2>${esc(cur.title)}</h2>
-    <p class="meta">${esc(cur.authors.join('、'))}${cur.publisher?'<br>'+esc(cur.publisher):''}${cur.year?' · '+esc(cur.year):''}${cur.isbn?'<br>ISBN '+esc(cur.isbn):''}</p>
+    <p class="meta">${esc(cur.authors.join('、'))}${cur.publisher?'<br>出版社：'+esc(cur.publisher):''}${(cur.date||cur.year)?'<br>出版日：'+esc(fmtDate(cur.date||cur.year)):''}${cur.isbn?'<br>ISBN '+esc(cur.isbn):''}</p>
     <div class="seg">${Object.entries(STATUS).map(([k,v])=>`<button data-st="${k}" aria-pressed="${cur.status===k}">${v}</button>`).join('')}</div>
-    <div class="amz"><a href="${esc(L.paper)}" target="_blank" rel="noopener">紙の本<small>${esc(L.host.replace('https://www.',''))}</small></a><a href="${esc(L.kindle)}" target="_blank" rel="noopener">Kindle版をさがす<small>${esc(L.host.replace('https://www.',''))}</small></a></div>
-    <div class="row"><label for="dDom">このページを開くAmazon</label><select id="dDom" style="width:auto"><option value="auto">既定に合わせる</option><option value="com">amazon.com</option><option value="co.jp">amazon.co.jp</option></select></div>
+    <div class="amz"><a href="${esc(L.paper)}" target="_blank" rel="noopener">紙の本<small>${esc(dom)}</small></a><a href="${esc(L.kindle)}" target="_blank" rel="noopener">Kindle版をさがす<small>${esc(dom)}</small></a></div>
+    <div class="row"><label for="dDom">開くAmazon</label><select id="dDom" style="width:auto"><option value="auto">既定に合わせる</option><option value="com">amazon.com</option><option value="co.jp">amazon.co.jp</option></select></div>
   </div></div>
   <div class="field" style="margin-top:16px"><label for="dNote">メモ（どこで知ったか、など）</label><textarea id="dNote" rows="3">${esc(cur.note)}</textarea></div>
   <div class="row" style="justify-content:space-between"><span class="meta" style="margin:0">${esc(cur.src||'')} · ${new Date(cur.added).toLocaleDateString('ja-JP')} に追加</span><button class="danger" id="dDel">本棚から削除</button></div>`;
@@ -316,7 +361,7 @@ const drop=$('#drop');
 drop.addEventListener('drop',ev=>{ev.preventDefault();const fs=[...ev.dataTransfer.files].filter(f=>f.type.startsWith('image/'));if(fs.length)fs.forEach(f=>intake(f));else{const t=ev.dataTransfer.getData('text');if(t)intake(null,t)}});
 document.addEventListener('paste',ev=>{
   if(ev.target.closest&&ev.target.closest('input,textarea'))return;
-  const items=[...(ev.clipboardData||{}).items||[]];const img=items.find(i=>i.type.startsWith('image/'));
+  const items=[...((ev.clipboardData||{}).items||[])];const img=items.find(i=>i.type.startsWith('image/'));
   if(img){ev.preventDefault();intake(img.getAsFile())}
   else{const t=ev.clipboardData.getData('text');if(t.trim()){ev.preventDefault();intake(null,t)}}
 });
@@ -336,11 +381,11 @@ $('#det').addEventListener('change',e=>{if(e.target.id==='dDom'){cur.domain=e.ta
 document.addEventListener('click',e=>{const c=e.target.closest('[data-close]');if(c)$('#'+c.dataset.close).classList.remove('on');if(e.target.classList&&e.target.classList.contains('ov'))e.target.classList.remove('on')});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.ov.on').forEach(o=>o.classList.remove('on'))});
 
-function openSettings(){$('#sKey').value=cfg.key;$('#sModel').value=cfg.model;$('#sRak').value=cfg.rakuten;$('#sG').value=cfg.gkey;$('#sDom').value=cfg.domain;$('#setOv').classList.add('on')}
+function openSettings(){$('#sKey').value=cfg.key;$('#sModel').value=cfg.model;$('#sRak').value=cfg.rakId;$('#sRakK').value=cfg.rakKey;$('#sG').value=cfg.gkey;$('#sDom').value=cfg.domain;$('#setOv').classList.add('on')}
 $('#openSettings').addEventListener('click',openSettings);
-$('#sSave').addEventListener('click',()=>{cfg.key=$('#sKey').value.trim();cfg.model=$('#sModel').value;cfg.rakuten=$('#sRak').value.trim();cfg.gkey=$('#sG').value.trim();cfg.domain=$('#sDom').value;LS.set('yb.cfg',cfg);$('#keyWarn').classList.toggle('on',!cfg.key);$('#setOv').classList.remove('on');toast('保存しました')});
+$('#sSave').addEventListener('click',()=>{cfg.key=$('#sKey').value.trim();cfg.model=$('#sModel').value;cfg.rakId=$('#sRak').value.trim();cfg.rakKey=$('#sRakK').value.trim();cfg.gkey=$('#sG').value.trim();cfg.domain=$('#sDom').value;LS.set('yb.cfg',cfg);$('#keyWarn').classList.toggle('on',!cfg.key);$('#setOv').classList.remove('on');toast('保存しました')});
 $('#exp').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(books,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='yomitai-hondana.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)});
-$('#imp').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const arr=JSON.parse(await f.text());if(!Array.isArray(arr))throw 0;let n=0;for(const b of arr){if(!b||!b.title||books.some(x=>x.id===b.id))continue;books.push({status:'want',note:'',domain:'auto',authors:[],added:Date.now(),...b,cover:safeUrl(b.cover)});n++}save();renderShelf();toast(n+'冊を読み込みました')}catch(err){toast('読み込めないファイルです')}e.target.value=''});
+$('#imp').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const arr=JSON.parse(await f.text());if(!Array.isArray(arr))throw 0;let n=0;for(const b of arr){if(!b||!b.title||books.some(x=>x.id===b.id))continue;books.push({status:'want',note:'',domain:'auto',authors:[],added:Date.now(),...b,cover:safeUrl(b.cover),crop:safeUrl(b.crop)});n++}save();renderShelf();toast(n+'冊を読み込みました')}catch(err){toast('読み込めないファイルです')}e.target.value=''});
 
 $('#keyWarn').classList.toggle('on',!cfg.key);
 renderShelf();
